@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tetris">
+  <meta name="theme-color" content="#161616">
+  <meta name="description" content="NES-Tetris-Nachbau als installierbare Web-App">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <title>NES Tetris</title>
+</head>
+<body>
+  <div id="app">
+    <div id="screenWrap"><canvas id="screen" width="256" height="224"></canvas></div>
+
+    <div id="dpad" class="ctl" aria-label="Steuerkreuz">
+      <div id="dUp" class="arm up"></div>
+      <div id="dLeft" class="arm left"></div>
+      <div class="arm mid"></div>
+      <div id="dRight" class="arm right"></div>
+      <div id="dDown" class="arm down"></div>
+    </div>
+
+    <div id="ab" class="ctl">
+      <div class="btnWrap b"><div id="btnB" class="round"></div><span>B</span></div>
+      <div class="btnWrap a"><div id="btnA" class="round"></div><span>A</span></div>
+    </div>
+
+    <div id="meta">
+      <div class="pillWrap"><div id="btnSelect" class="pill"></div><span>SELECT</span></div>
+      <div class="pillWrap"><div id="btnStart" class="pill"></div><span>START</span></div>
+    </div>
+  </div>
+
+  <div id="installHint" hidden>
+    Installieren: unten auf <b>Teilen</b> <span class="share">&#x2B06;&#xFE0E;</span> tippen, dann
+    <b>„Zum Home-Bildschirm“</b>. <small>(Tippen zum Schließen)</small>
+  </div>
+
+  <script src="game.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>
