@@ -1,4 +1,4 @@
-const CACHE = 'nes-tetris-v1';
+const CACHE = 'nes-tetris-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -24,7 +24,7 @@ self.addEventListener('activate', (e) => {
 
 // Stale-while-revalidate: sofort aus dem Cache (offline-fähig), im Hintergrund aktualisieren
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(e.request, { ignoreSearch: true });

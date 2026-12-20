@@ -44,7 +44,7 @@ html, body {
 
 /* ---------- D-Pad ---------- */
 #dpad {
-  --s: min(46vw, 170px);
+  --s: min(42vw, 160px);
   grid-area: dpad;
   justify-self: center;
   align-self: center;
@@ -75,7 +75,7 @@ html, body {
 .btnWrap.b { margin-top: 28px; }
 .btnWrap span, .pillWrap span { font-weight: 800; font-size: 13px; color: #c4141c; letter-spacing: 1px; }
 .round {
-  --d: min(19vw, 76px);
+  --d: min(17vw, 70px);
   width: var(--d);
   height: var(--d);
   border-radius: 50%;
@@ -90,9 +90,9 @@ html, body {
   display: flex;
   justify-content: center;
   gap: 32px;
-  padding: 8px 0 14px;
+  padding: 4px 0 10px;
 }
-.pillWrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.pillWrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .pillWrap span { font-size: 11px; }
 .pill {
   width: 62px;
@@ -114,10 +114,51 @@ html, body {
       "dpad screen ab"
       "dpad meta   ab";
   }
-  #dpad { --s: min(36vh, 22vw, 170px); }
-  .round { --d: min(17vh, 9vw, 76px); }
-  #meta { padding: 6px 0; }
+  #dpad { --s: min(34vh, 20vw, 160px); }
+  .round { --d: min(16vh, 8.5vw, 70px); }
+  #meta { padding: 4px 0; }
+  .pillWrap { gap: 6px; }
 }
+
+/* ---------- Touch-Steuerung (Einstellung) ---------- */
+body.touch.playing #dpad, body.touch.playing #ab { display: none; }
+#touchHelp {
+  display: none;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  align-self: center;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #777;
+  pointer-events: none;
+}
+#touchHelp b { color: #aaa; }
+body.touch.playing #touchHelp { display: block; }
+@media (orientation: landscape) {
+  #touchHelp { grid-area: ab; padding: 0 10px; font-size: 12px; }
+}
+
+#toast {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top) + 10px);
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  background: #000;
+  color: #fca044;
+  border: 3px solid #fcfcfc;
+  outline: 2px solid #7c7c7c;
+  padding: 10px 14px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+  z-index: 20;
+  pointer-events: none;
+  animation: toastIn .25s ease-out;
+}
+#toast[hidden] { display: none; }
+@keyframes toastIn { from { transform: translate(-50%, -30px); opacity: 0; } }
 
 #installHint {
   position: fixed;

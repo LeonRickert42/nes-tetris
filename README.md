@@ -10,6 +10,8 @@ spielbar im Browser und auf dem iPhone wie eine echte App (Vollbild, offline).
 2. Unten auf **Teilen** (Quadrat mit Pfeil) tippen.
 3. **„Zum Home-Bildschirm“** wählen → fertig. Die App startet im Vollbild und funktioniert auch offline.
 
+**Android:** Link in Chrome öffnen → Menü ⋮ → **„App installieren“** bzw. „Zum Startbildschirm hinzufügen“.
+
 ## Steuerung
 | NES       | Touch                 | Tastatur              |
 |-----------|-----------------------|-----------------------|
@@ -21,6 +23,28 @@ spielbar im Browser und auf dem iPhone wie eine echte App (Vollbild, offline).
 | SELECT (Vorschau an/aus, Musik im Menü) | SELECT | Leertaste / Shift |
 
 Gamepads (Bluetooth-Controller) werden ebenfalls unterstützt.
+
+### Alternative: Touch-Steuerung (Einstellung im Menü: `CONTROL  NES / TOUCH`)
+Statt der NES-Knöpfe wie bei typischen Handy-Tetris-Spielen – beide Varianten bleiben verfügbar:
+- **Wischen ← →**: Teil bewegen (folgt dem Finger Feld für Feld)
+- **Tippen**: rechts drehen · **Wischen ↑**: links drehen
+- **Ziehen ↓**: schneller fallen (Soft Drop) · **schnell nach unten wischen**: sofort fallen lassen
+- **Ghost-Umriss** zeigt, wo das Teil landen wird
+- START = Pause (Tippen aufs Spielfeld setzt fort)
+
+Im Menü lassen sich Level und Einstellungen auch direkt antippen (Level zweimal antippen = Start).
+Bei der Namenseingabe öffnet Antippen die Bildschirmtastatur.
+
+Im Hochformat zeigt das Spiel während der Partie vergrößert Spielfeld + rechte Spalte
+(die Statistik ist nur im Querformat sichtbar).
+
+## Online-Bestenliste
+Die **Top 3** werden online geteilt – alle, die den Link nutzen, sehen dieselbe Liste.
+Knackt jemand anderes einen der Top-3-Plätze, erscheint beim nächsten Öffnen eine Meldung
+(z. B. „🏆 TOM hat Platz 1 geknackt!“). Offline wird lokal gespeichert und später hochgeladen.
+
+Speicher: kostenloser Text-Speicher [textdb.online](https://textdb.online) (ohne Anmeldung).
+Da es keinen Server mit Login gibt, ist die Liste nicht fälschungssicher – gedacht für Freunde.
 Im Levelmenü: **A gedrückt halten + START** = Startlevel +10 (wie beim Original).
 
 ## Was originalgetreu nachgebaut ist
@@ -35,7 +59,7 @@ Im Levelmenü: **A gedrückt halten + START** = Startlevel +10 (wie beim Origina
 - Level-Übergänge wie im Original (z. B. Start 18 → erster Wechsel bei 130 Linien)
 - 10 Farbpaletten, Blockstile pro Teil, Statistik-Anzeige, NEXT-Box, TOP/SCORE/LINES/LEVEL
 - Zeilen-Löschanimation von der Mitte nach außen, Bildschirm-Blitzen bei Tetris
-- Game-Over-„Vorhang“, Highscore-Tabelle mit Namenseingabe (lokal gespeichert)
+- Game-Over-„Vorhang“, Highscore-Tabelle mit Namenseingabe
 - Pause blendet das Spielfeld aus; Musik wird schneller, wenn der Stapel hoch ist
 
 Musik: eigenes Chiptune-Arrangement des gemeinfreien Volkslieds *Korobeiniki* (WebAudio, keine Original-Assets).

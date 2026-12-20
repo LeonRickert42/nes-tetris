@@ -147,6 +147,107 @@
   let scores = store.get('scores', null);
   if (!Array.isArray(scores) || scores.length !== 3) scores = [0, 1, 2].map(() => ({ name: '------', score: 0, level: 0 }));
   let musicOn = store.get('music', true);
+  let ctrlMode = store.get('ctrl', 'nes') === 'touch' ? 'touch' : 'nes';
+  let lastName = store.get('lastName', '');
+  const randId = () => Math.random().toString(36).slice(2, 10);
+
+  // ================= Hinweise (Toast) =================
+  const toastEl = $('toast'), toastQ = [];
+  let toastBusy = false;
+  function toast(msg) { toastQ.push(msg); if (!toastBusy) nextToast(); }
+  function nextToast() {
+    const m = toastQ.shift();
+    if (!m) { toastEl.hidden = true; toastBusy = false; return; }
+    toastBusy = true;
+    toastEl.hidden = true; void toastEl.offsetWidth;
+    toastEl.textContent = m; toastEl.hidden = false;
+    setTimeout(nextToast, 5000);
+  }
+
+  // ================= Online-Bestenliste =================
+  // Gemeinsame Liste über textdb.online (kostenlos, ohne Anmeldung).
+  // Nur einfache GET-Anfragen → kein CORS-Preflight; offline bleibt alles lokal.
+  const Online = (() => {
+    const KEY = 'nestetris-lr42-world-v1';
+    const URL_GET = 'https://textdb.online/' + KEY;
+    const URL_SET = 'https://textdb.online/update/?key=' + KEY + '&value=';
+    let dev = store.get('dev', '');
+    if (!dev) { dev = randId(); store.set('dev', dev); }
+    let list = null, busy = false, again = false, last = 0;
+    let pending = store.get('pending', []);
+    if (!Array.isArray(pending)) pending = [];
+
+    const clean = (arr) => (Array.isArray(arr) ? arr : [])
+      .filter((e) => e && typeof e.id === 'string' && Number.isFinite(+e.s))
+      .map((e) => ({
+        id: e.id.slice(0, 16),
+        n: String(e.n || '').toUpperCase().replace(/[^A-Z0-9 .!?-]/g, '').slice(0, 6).trim() || '------',
+        s: Math.max(0, Math.min(999999, Math.floor(+e.s))),
+        l: Math.max(0, Math.min(99, Math.floor(+e.l) || 0)),
+        d: String(e.d || '').slice(0, 12),
+        t: +e.t || 0,
+      }))
+      .sort((a, b) => b.s - a.s || a.t - b.t)
+      .slice(0, 10);
+
+    async function load() {
+      const r = await fetch(URL_GET + '?_=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const t = (await r.text()).trim();
+      try { return clean(JSON.parse(t)); } catch { return []; }
+    }
+    async function save(arr) {
+      const r = await fetch(URL_SET + encodeURIComponent(JSON.stringify(arr)), { cache: 'no-store' });
+      const j = await r.json();
+      if (!j || j.status !== 1) throw new Error('save failed');
+    }
+    // Meldung, wenn jemand anderes neu in die Top 3 eingezogen ist
+    function notify(nl) {
+      const top = nl.slice(0, 3), seen = store.get('seen', null);
+      if (Array.isArray(seen)) {
+        top.forEach((e, i) => {
+          if (!seen.includes(e.id) && e.d !== dev) toast(`🏆 ${e.n} hat Platz ${i + 1} geknackt! (${e.s} Punkte)`);
+        });
+      }
+      store.set('seen', top.map((e) => e.id));
+    }
+    async function refresh(force) {
+      if (busy) { again = again || !!force; return; }
+      if (!force && Date.now() - last < 20000) return;
+      busy = true; last = Date.now();
+      try {
+        let nl = await load();
+        if (pending.length) {
+          const ids = new Set(nl.map((e) => e.id));
+          const sent = pending.slice();
+          nl = clean([...nl, ...sent.filter((e) => !ids.has(e.id))]);
+          await save(nl);
+          pending = pending.filter((e) => !sent.includes(e));
+          store.set('pending', pending);
+        }
+        notify(nl);
+        list = nl;
+      } catch { /* offline – später erneut */ }
+      busy = false;
+      if (again) { again = false; refresh(true); }
+    }
+    function submit(name, s, l) {
+      const e = { id: randId(), n: name, s, l, d: dev, t: Date.now() };
+      pending.push(e);
+      store.set('pending', pending);
+      if (list) list = clean([...list, e]);
+      refresh(true);
+    }
+    return { refresh, submit, get list() { return list; }, get dev() { return dev; } };
+  })();
+
+  // Angezeigte Top 3: online, sonst lokal
+  function top3() {
+    if (!Online.list) return scores;
+    const l = Online.list.slice(0, 3).map((e) => ({ name: e.n, score: e.s, level: e.l }));
+    while (l.length < 3) l.push({ name: '------', score: 0, level: 0 });
+    return l;
+  }
 
   // ================= Audio =================
   const Snd = (() => {
@@ -301,7 +402,7 @@
   function pollInput() {
     pollPad();
     for (const b of BTNS) {
-      const h = !!(keyHeld[b] || touchHeld[b] || padHeld[b] || latch[b]);
+      const h = !!(keyHeld[b] || touchHeld[b] || padHeld[b] || latch[b] || gestHeld[b]);
       pressed[b] = h && !prevHeld[b];
       held[b] = h;
       prevHeld[b] = h;
@@ -314,6 +415,7 @@
   const arms = { up: $('dUp'), down: $('dDown'), left: $('dLeft'), right: $('dRight') };
   function hit(el, x, y, m) {
     const r = el.getBoundingClientRect();
+    if (!r.width) return null;
     return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m ? r : null;
   }
   const dist = (x, y, r) => Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
@@ -345,6 +447,51 @@
     updateCtlVisual();
   }
 
+  // ---------- Touch-Steuerung (Wischen/Tippen) & Antippen des Bildschirms ----------
+  const gest = new Map(), taps = new Map(), gestHeld = {};
+  let gq = [], pieceNo = 0;
+  const touchPlay = () => ctrlMode === 'touch' && mode === 'play' && phase !== 'dead' && !paused;
+  const onPills = (x, y) => !!(hit(ctl.start, x, y, 14) || hit(ctl.select, x, y, 14));
+  function cellPx() {
+    const r = canvas.getBoundingClientRect();
+    return Math.max(16, Math.min(32, (8 * r.width) / canvas.width));
+  }
+  function queue(a, bound) { gq.push({ a, pid: bound ? (phase === 'active' ? pieceNo : -1) : null, t: performance.now() }); }
+
+  function pointer(kind, id, x, y, now) {
+    if (kind === 'start') {
+      taps.set(id, { x, y, t: now, mode, moved: false });
+      if (touchPlay() && !onPills(x, y)) gest.set(id, { x0: x, y0: y, ax: x, t0: now, axis: null, soft: false, locked: false, hist: [[now, y]] });
+      return;
+    }
+    const tp = taps.get(id), g = gest.get(id);
+    if (tp && Math.hypot(x - tp.x, y - tp.y) > 12) tp.moved = true;
+    if (g) {
+      const step = cellPx(), dx = x - g.x0, dy = y - g.y0;
+      if (!g.axis && Math.hypot(dx, dy) > 10) g.axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+      if (g.axis === 'h') {
+        let d = x - g.ax;
+        while (Math.abs(d) >= step) { const sg = Math.sign(d); queue(sg > 0 ? 'R' : 'L', true); g.ax += sg * step; d = x - g.ax; }
+      } else if (g.axis === 'v') g.soft = dy > step;
+      g.hist.push([now, y]);
+      while (g.hist.length > 2 && now - g.hist[0][0] > 100) g.hist.shift();
+    }
+    if (kind === 'end') {
+      if (g) {
+        const step = cellPx(), dy = y - g.y0;
+        if (!g.axis) { if (now - g.t0 < 400) queue('CW'); }
+        else if (g.axis === 'v') {
+          const [t1, y1] = g.hist[0], v = (y - y1) / Math.max(1, now - t1);
+          if (dy > step * 2 && v > 0.6 && !g.locked) queue('HARD');
+          else if (dy < -step * 2) queue('CCW');
+        }
+        gest.delete(id);
+      } else if (tp && !tp.moved && now - tp.t < 400 && tp.mode === mode) canvasTap(x, y);
+      taps.delete(id);
+    }
+    gestHeld.down = [...gest.values()].some((q) => q.soft);
+  }
+
   const hint = $('installHint');
   function onTouch(e) {
     if (hint && !hint.hidden && e.type === 'touchend' && e.target.closest && e.target.closest('#installHint')) {
@@ -352,18 +499,33 @@
     }
     e.preventDefault();
     Snd.unlock();
-    pointsToButtons([...e.touches].map((t) => [t.clientX, t.clientY]));
+    const kind = e.type === 'touchstart' ? 'start' : e.type === 'touchmove' ? 'move' : 'end';
+    const now = performance.now();
+    for (const t of e.changedTouches) pointer(e.type === 'touchcancel' ? 'cancel' : kind, t.identifier, t.clientX, t.clientY, now);
+    if (e.type === 'touchcancel') for (const t of e.changedTouches) { gest.delete(t.identifier); taps.delete(t.identifier); }
+    pointsToButtons([...e.touches].filter((t) => !gest.has(t.identifier)).map((t) => [t.clientX, t.clientY]));
   }
   for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) document.addEventListener(ev, onTouch, { passive: false });
 
   // Maus (Desktop-Test)
   let mouseDown = false;
+  const mousePts = (e) => (gest.has('m') ? [] : [[e.clientX, e.clientY]]);
   addEventListener('mousedown', (e) => {
     if (hint && !hint.hidden && e.target.closest('#installHint')) { hint.hidden = true; store.set('hintDone', true); }
-    mouseDown = true; Snd.unlock(); pointsToButtons([[e.clientX, e.clientY]]);
+    mouseDown = true; Snd.unlock();
+    pointer('start', 'm', e.clientX, e.clientY, performance.now());
+    pointsToButtons(mousePts(e));
   });
-  addEventListener('mousemove', (e) => { if (mouseDown) pointsToButtons([[e.clientX, e.clientY]]); });
-  addEventListener('mouseup', () => { mouseDown = false; pointsToButtons([]); });
+  addEventListener('mousemove', (e) => {
+    if (!mouseDown) return;
+    pointer('move', 'm', e.clientX, e.clientY, performance.now());
+    pointsToButtons(mousePts(e));
+  });
+  addEventListener('mouseup', (e) => {
+    mouseDown = false;
+    pointer('end', 'm', e.clientX, e.clientY, performance.now());
+    pointsToButtons([]);
+  });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -383,7 +545,7 @@
   let phase = 'active'; // active | clear | are | dead
   let timer = 0, fallTimer = 0, das = 0, softActive = false, softCounter = 0, softRows = 0;
   let clearRows = [], areAfter = 10, paused = false, showNext = true, curtain = 0;
-  let menuSel = 0, entry = null, vrep = 0;
+  let menuSel = 0, lvSel = 0, entry = null, vrep = 0;
 
   const rnd = (n) => Math.floor(Math.random() * n);
   // NES-Zufallsgenerator: 8 Möglichkeiten, bei "7" oder Wiederholung einmal neu würfeln
@@ -422,6 +584,7 @@
   function spawn() {
     const t = nextT;
     cur = { t, r: PIECES[t].spawn, x: 5, y: 0 };
+    pieceNo++;
     stats[t]++;
     nextT = roll(t);
     fallTimer = 0; softActive = false; softCounter = 0; softRows = 0;
@@ -446,7 +609,15 @@
     else lock();
   }
 
+  function hardDrop() {
+    let n = 0;
+    while (fits({ ...cur, y: cur.y + 1 })) { cur = { ...cur, y: cur.y + 1 }; n++; }
+    softRows += n;
+    lock();
+  }
+
   function lock() {
+    for (const g of gest.values()) if (g.soft) g.locked = true;
     let out = false;
     for (const [y, x] of cells(cur)) { if (y < 0) out = true; else board[y][x] = cur.t; }
     score += softRows; softRows = 0; softActive = false;
@@ -485,15 +656,71 @@
   }
 
   function endGame() {
-    const rank = scores.findIndex((s) => score > s.score);
+    const list = top3().map((e) => ({ ...e }));
+    const rank = list.findIndex((e) => score > e.score);
     if (rank >= 0) {
-      scores.splice(rank, 0, { name: '', score, level });
-      scores.length = 3;
-      entry = { rank, name: [' ', ' ', ' ', ' ', ' ', ' '], cur: 0 };
+      list.splice(rank, 0, { name: '', score, level });
+      list.length = 3;
+      entry = { rank, list, name: lastName.padEnd(6, ' ').slice(0, 6).split(''), cur: 0 };
       mode = 'entry';
       Snd.sfx('level');
     } else {
+      saveLocal(lastName);
       mode = 'menu';
+      Online.refresh(true);
+    }
+  }
+
+  function saveLocal(name) {
+    const r = scores.findIndex((e) => score > e.score);
+    if (r < 0) return;
+    scores.splice(r, 0, { name: name || '------', score, level });
+    scores.length = 3;
+    store.set('scores', scores);
+  }
+
+  function confirmEntry() {
+    const name = entry.name.join('').trim() || '------';
+    if (name !== '------') { lastName = name; store.set('lastName', name); }
+    saveLocal(name);
+    if (score > 0) Online.submit(name, score, level);
+    entry = null; mode = 'menu'; Snd.sfx('menu');
+  }
+
+  function askName() {
+    const v = prompt('Dein Name (max. 6 Zeichen):', entry.name.join('').trim());
+    if (v == null || !entry) return;
+    const n = v.toUpperCase().replace(/[^A-Z0-9 .!?-]/g, '').slice(0, 6);
+    entry.name = n.padEnd(6, ' ').split('');
+    confirmEntry();
+  }
+
+  function toggleSetting(i) {
+    if (i === 10) { musicOn = !musicOn; store.set('music', musicOn); }
+    else { ctrlMode = ctrlMode === 'nes' ? 'touch' : 'nes'; store.set('ctrl', ctrlMode); }
+    Snd.sfx('select');
+  }
+
+  // Antippen des Bildschirms (Menü, Namenseingabe, Pause)
+  const LV_Y = 38, LV_DY = 18, SET_Y = 172;
+  function canvasTap(cx, cy) {
+    if (!hit(canvas, cx, cy, 0)) return;
+    const r = canvas.getBoundingClientRect();
+    const x = view.x + ((cx - r.left) / r.width) * view.w, y = view.y + ((cy - r.top) / r.height) * view.h;
+    if (mode === 'play' && paused) { latch.start = true; return; }
+    if (mode === 'entry') { askName(); return; }
+    if (mode !== 'menu') return;
+    for (let i = 0; i < 10; i++) {
+      const bx = 80 + (i % 5) * 20 + 4, by = LV_Y + Math.floor(i / 5) * LV_DY + 3;
+      if (Math.abs(x - bx) <= 10 && Math.abs(y - by) <= 9) {
+        if (menuSel === i) { Snd.sfx('menu'); newGame(i); }
+        else { menuSel = lvSel = i; Snd.sfx('select'); }
+        return;
+      }
+    }
+    if (x >= 24 && x <= 232) {
+      if (y >= SET_Y - 4 && y < SET_Y + 8) { menuSel = 10; toggleSetting(10); }
+      else if (y >= SET_Y + 8 && y < SET_Y + 20) { menuSel = 11; toggleSetting(11); }
     }
   }
 
@@ -514,8 +741,22 @@
     if (paused) return;
     if (pressed.select) showNext = !showNext;
 
+    // Touch-Gesten: Bewegungen gelten nur für das aktuelle Teil, Drehen/Fallenlassen kurz vorgemerkt
+    if (gq.length) {
+      const now = performance.now();
+      gq = gq.filter((q) => (q.pid === null ? now - q.t < 250 : q.pid === pieceNo && phase === 'active'));
+    }
     if (phase === 'clear') { if (++timer >= 20) finishClear(); return; }
     if (phase === 'are') { if (--timer <= 0) spawn(); return; }
+    if (gq.length && cur) {
+      const qs = gq; gq = [];
+      for (const q of qs) {
+        if (q.a === 'L' || q.a === 'R') move(q.a === 'R' ? 1 : -1);
+        else if (q.a === 'CW') rotate(1);
+        else if (q.a === 'CCW') rotate(-1);
+        else if (q.a === 'HARD') { hardDrop(); return; }
+      }
+    }
 
     // 1) Seitwärts (DAS) – ignoriert, solange "unten" gedrückt ist
     if (!held.down) {
@@ -539,13 +780,20 @@
   }
 
   function updateMenu() {
-    if (pressed.left && menuSel % 5 > 0) { menuSel--; Snd.sfx('select'); }
-    if (pressed.right && menuSel % 5 < 4) { menuSel++; Snd.sfx('select'); }
-    if (pressed.up && menuSel >= 5) { menuSel -= 5; Snd.sfx('select'); }
-    if (pressed.down && menuSel < 5) { menuSel += 5; Snd.sfx('select'); }
-    if (pressed.select) { musicOn = !musicOn; store.set('music', musicOn); Snd.sfx('select'); }
+    if (menuSel < 10) {
+      if (pressed.left && menuSel % 5 > 0) { menuSel--; Snd.sfx('select'); }
+      if (pressed.right && menuSel % 5 < 4) { menuSel++; Snd.sfx('select'); }
+      if (pressed.up && menuSel >= 5) { menuSel -= 5; Snd.sfx('select'); }
+      if (pressed.down) { menuSel = menuSel < 5 ? menuSel + 5 : 10; Snd.sfx('select'); }
+      if (menuSel < 10) lvSel = menuSel;
+    } else {
+      if (pressed.up) { menuSel = menuSel === 10 ? lvSel : 10; Snd.sfx('select'); }
+      else if (pressed.down && menuSel === 10) { menuSel = 11; Snd.sfx('select'); }
+      else if (pressed.left || pressed.right || pressed.a) toggleSetting(menuSel);
+    }
+    if (pressed.select) toggleSetting(10);
     if (pressed.b) { mode = 'title'; Snd.sfx('select'); }
-    if (pressed.start) { Snd.sfx('menu'); newGame(menuSel + (held.a ? 10 : 0)); }
+    if (pressed.start) { Snd.sfx('menu'); newGame(lvSel + (held.a ? 10 : 0)); }
   }
 
   const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.!?';
@@ -561,17 +809,13 @@
     }
     if ((pressed.right || pressed.a) && e.cur < 5) { e.cur++; Snd.sfx('select'); }
     if ((pressed.left || pressed.b) && e.cur > 0) { e.cur--; Snd.sfx('select'); }
-    if (pressed.start) {
-      scores[e.rank].name = e.name.join('').trim() || '------';
-      store.set('scores', scores);
-      entry = null; mode = 'menu'; Snd.sfx('menu');
-    }
+    if (pressed.start) confirmEntry();
   }
 
   function update() {
     pollInput();
     frame++;
-    if (mode === 'title') { if (pressed.start) { mode = 'menu'; Snd.sfx('menu'); } }
+    if (mode === 'title') { if (pressed.start) { mode = 'menu'; Snd.sfx('menu'); Online.refresh(); } }
     else if (mode === 'menu') updateMenu();
     else if (mode === 'play') updatePlay();
     else if (mode === 'entry') updateEntry();
@@ -584,16 +828,17 @@
     const tetrisFlash = phase === 'clear' && clearRows.length === 4 && Math.floor(timer / 4) % 2 === 0;
     if (tetrisFlash) { ctx.fillStyle = WHITE; ctx.fillRect(0, 0, W, H); } else ctx.drawImage(bg, 0, 0);
 
-    box(12, 16, 72, 24); text('A-TYPE', 25, 24);
+    const full = view.x <= 2;
+    if (full) { box(12, 16, 72, 24); text('A-TYPE', 25, 24); }
     box(92, 16, 88, 24); text('LINES-' + pad(Math.min(lines, 999), 3), 101, 24);
     box(184, 16, 68, 64);
-    text('TOP', 192, 24); text(pad(Math.min(Math.max(scores[0].score, 0), 999999), 6), 192, 34);
+    text('TOP', 192, 24); text(pad(Math.min(Math.max(top3()[0].score, scores[0].score, 0), 999999), 6), 192, 34);
     text('SCORE', 192, 52); text(pad(Math.min(score, 999999), 6), 192, 62);
     box(184, 94, 52, 52); text('NEXT', 194, 100);
     box(184, 156, 52, 38); text('LEVEL', 191, 163); text(pad(level, 2), 203, 177);
 
-    box(2, 52, 88, 164); text('STATISTICS', 7, 59);
-    for (let i = 0; i < 7; i++) {
+    if (full) box(2, 52, 88, 164), text('STATISTICS', 7, 59);
+    for (let i = 0; full && i < 7; i++) {
       const cy = 80 + i * 19;
       drawPieceCentered(i, PIECES[i].spawn, 28, cy, 6, level);
       text(pad(Math.min(stats[i], 999), 3), 52, cy - 3, RED);
@@ -612,6 +857,11 @@
           if (clearing && x >= 5 - step && x < 5 + step) continue;
           ctx.drawImage(tile(v, level, 8), PF_X + x * 8, PF_Y + y * 8);
         }
+      }
+      if (ctrlMode === 'touch' && cur && phase === 'active') {
+        let g = cur;
+        while (fits({ ...g, y: g.y + 1 })) g = { ...g, y: g.y + 1 };
+        if (g.y > cur.y) drawGhost(cells(g));
       }
       if (cur && (phase === 'active' || phase === 'dead')) {
         const img = tile(cur.t, level, 8);
@@ -633,6 +883,21 @@
     if (showNext && !paused && nextT != null) drawPieceCentered(nextT, PIECES[nextT].spawn, 210, 126, 8, level);
   }
 
+  // Umriss des Teils an der Landeposition (nur Touch-Steuerung)
+  function drawGhost(cs) {
+    const set = new Set(cs.map(([y, x]) => y * 16 + x));
+    const has = (y, x) => set.has(y * 16 + x);
+    ctx.fillStyle = 'rgba(252,252,252,0.8)';
+    for (const [y, x] of cs) {
+      if (y < 0) continue;
+      const px = PF_X + x * 8, py = PF_Y + y * 8;
+      if (!has(y - 1, x)) ctx.fillRect(px, py, 8, 1);
+      if (!has(y + 1, x)) ctx.fillRect(px, py + 7, 8, 1);
+      if (!has(y, x - 1)) ctx.fillRect(px, py, 1, 8);
+      if (!has(y, x + 1)) ctx.fillRect(px + 7, py, 1, 8);
+    }
+  }
+
   function renderTitle() {
     ctx.fillStyle = BLACK; ctx.fillRect(0, 0, W, H);
     ctx.drawImage(bg, 0, 0, W, 16, 0, 0, W, 16);
@@ -648,13 +913,12 @@
     textC('FAN TRIBUTE', 184, GRAY);
   }
 
-  function scoreTable(y, highlight) {
-    text('  NAME   SCORE  LV', 36, y, ORANGE);
+  function scoreTable(list, y, highlight) {
+    textC(Online.list ? 'ONLINE TOP 3' : 'TOP 3  OFFLINE', y, ORANGE);
     for (let i = 0; i < 3; i++) {
-      const s = scores[i], ry = y + 16 + i * 14;
-      const isEntry = highlight === i;
+      const s = list[i], ry = y + 14 + i * 14;
       text(String(i + 1), 36, ry, RED);
-      if (isEntry) {
+      if (highlight === i) {
         for (let c = 0; c < 6; c++) {
           const ch = entry.name[c];
           if (c === entry.cur && frame % 32 < 16) { ctx.fillStyle = ORANGE; ctx.fillRect(52 + c * 8 - 1, ry - 1, 8, 9); }
@@ -668,19 +932,24 @@
 
   function renderMenu() {
     ctx.drawImage(bg, 0, 0);
-    box(60, 16, 136, 84);
-    textC('LEVEL', 26);
+    box(60, 14, 136, 76);
+    textC('LEVEL', 22);
     for (let i = 0; i < 10; i++) {
-      const x = 80 + (i % 5) * 20, y = 46 + Math.floor(i / 5) * 20;
-      if (i === menuSel && frame % 16 < 10) { ctx.fillStyle = ORANGE; ctx.fillRect(x - 4, y - 4, 14, 15); }
+      const x = 80 + (i % 5) * 20, y = LV_Y + Math.floor(i / 5) * LV_DY;
+      if (i === lvSel && (menuSel >= 10 || frame % 16 < 10)) { ctx.fillStyle = ORANGE; ctx.fillRect(x - 4, y - 4, 14, 15); }
       text(String(i), x, y);
     }
-    textC('A+START  +10', 86, GRAY);
-    box(24, 108, 208, 66);
-    scoreTable(116, -1);
-    box(24, 180, 208, 32);
-    textC('MUSIC ' + (musicOn ? 'ON ' : 'OFF'), 186);
-    textC('SELECT TO CHANGE', 198, GRAY);
+    textC('A+START  +10', 74, GRAY);
+    box(24, 94, 208, 66);
+    scoreTable(top3(), 102, -1);
+    box(24, 164, 208, 48);
+    const row = (i, label, val, y) => {
+      const col = menuSel === i && frame % 32 < 20 ? ORANGE : WHITE;
+      text(label, 40, y, col); text(val, 160, y, col);
+    };
+    row(10, 'MUSIC', musicOn ? 'ON' : 'OFF', SET_Y);
+    row(11, 'CONTROL', ctrlMode === 'touch' ? 'TOUCH' : 'NES', SET_Y + 12);
+    textC('TAP OR SELECT', SET_Y + 26, GRAY);
   }
 
   function renderEntry() {
@@ -689,12 +958,19 @@
     textC('YOU ARE A', 40); textC('TETRIS MASTER.', 52);
     textC('PLEASE ENTER YOUR NAME', 72);
     box(24, 92, 208, 66);
-    scoreTable(100, entry.rank);
-    textC('UP/DOWN: LETTER', 172, GRAY);
-    textC('START: OK', 184, GRAY);
+    scoreTable(entry.list, 100, entry.rank);
+    textC('UP/DOWN: LETTER', 168, GRAY);
+    textC('START: OK', 180, GRAY);
+    textC('TAP: KEYBOARD', 192, GRAY);
   }
 
+  let bgPat = null;
   function render() {
+    syncLayout();
+    applyView();
+    ctx.setTransform(1, 0, 0, 1, -view.x, -view.y);
+    if (!bgPat) bgPat = ctx.createPattern(bg, 'repeat');
+    ctx.fillStyle = bgPat; ctx.fillRect(view.x, view.y, view.w, view.h);
     if (mode === 'title') renderTitle();
     else if (mode === 'menu') renderMenu();
     else if (mode === 'play') renderPlay();
@@ -720,18 +996,42 @@
   });
 
   // ================= Layout =================
+  // Sichtbarer Ausschnitt des 256x224-Bildes. Hochformat im Spiel: Zoom auf Spielfeld + rechte Spalte.
+  let view = { x: 0, y: 12, w: 256, h: 204 }, elW = 256, elH = 204, portrait = true, layoutKey = '';
+  function applyView() {
+    const [cx, cy, cw, ch] = portrait && mode === 'play' ? [88, 12, 168, 204] : [0, 12, 256, 204];
+    const s = Math.min(elW / cw, elH / ch);
+    const w = Math.max(1, Math.round(elW / s)), h = Math.max(1, Math.round(elH / s));
+    if (w !== canvas.width || h !== canvas.height) { canvas.width = w; canvas.height = h; ctx.imageSmoothingEnabled = false; bgPat = null; }
+    view = { x: Math.round(cx + (cw - w) / 2), y: Math.round(cy + (ch - h) / 2), w, h };
+  }
+  function syncLayout() {
+    const key = ctrlMode + (mode === 'play');
+    if (key === layoutKey) return;
+    layoutKey = key;
+    document.body.classList.toggle('touch', ctrlMode === 'touch');
+    document.body.classList.toggle('playing', mode === 'play');
+    fit();
+  }
   function fit() {
     const app = $('app'), cs = getComputedStyle(app);
     const aw = app.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const ah = app.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    const landscape = aw > ah;
-    let maxW, maxH;
-    if (landscape) { maxW = aw - 2 * Math.min(220, aw * 0.25); maxH = ah - $('meta').offsetHeight - 8; }
-    else { maxW = aw; maxH = ah * 0.56; }
-    let s = Math.min(maxW / W, maxH / H);
-    if (s >= 2) s = Math.floor(s * 2) / 2;
-    canvas.style.width = Math.floor(W * s) + 'px';
-    canvas.style.height = Math.floor(H * s) + 'px';
+    const touchPlay = ctrlMode === 'touch' && mode === 'play';
+    const metaH = $('meta').offsetHeight;
+    portrait = aw <= ah;
+    if (portrait) {
+      const maxH = touchPlay ? ah - metaH - 110 : ah * 0.64;
+      const s = Math.min(aw / 168, maxH / 204);
+      elW = Math.floor(aw); elH = Math.floor(204 * s);
+    } else {
+      const side = touchPlay ? Math.min(150, aw * 0.18) : Math.min(190, aw * 0.22);
+      const s = Math.min((aw - 2 * side) / 256, (ah - metaH - 6) / 204);
+      elW = Math.floor(256 * s); elH = Math.floor(204 * s);
+    }
+    canvas.style.width = elW + 'px';
+    canvas.style.height = elH + 'px';
+    applyView();
   }
   addEventListener('resize', fit);
   addEventListener('orientationchange', () => setTimeout(fit, 200));
@@ -742,5 +1042,14 @@
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   if (hint && isIOS && !standalone && !store.get('hintDone', false)) hint.hidden = false;
 
-  window.__nes = { get state() { return { mode, phase, level, lines, score, board, cur, nextT }; }, newGame };
+  // Online-Liste regelmäßig aktualisieren (nicht während des Spiels)
+  Online.refresh(true);
+  setInterval(() => { if (!document.hidden && mode !== 'play') Online.refresh(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) Online.refresh(true); });
+
+  window.__nes = {
+    get state() { return { mode, phase, level, lines, score, board, cur, nextT, paused, ctrlMode, view, online: Online.list }; },
+    newGame, setCtrl(m) { ctrlMode = m; store.set('ctrl', m); },
+    gameOver() { gameOver(); }, setScore(v) { score = v; }, endGame,
+  };
 })();
