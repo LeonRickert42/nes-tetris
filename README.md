@@ -30,7 +30,7 @@ Statt der NES-Knöpfe wie bei typischen Handy-Tetris-Spielen – beide Varianten
 - **Tippen**: rechts drehen · **Wischen ↑**: links drehen
 - **Ziehen ↓**: schneller fallen (Soft Drop) · **schnell nach unten wischen**: sofort fallen lassen
 - **Ghost-Umriss** zeigt, wo das Teil landen wird
-- START = Pause (Tippen aufs Spielfeld setzt fort)
+- Das Spiel nutzt fast den ganzen Bildschirm; nur oben rechts ein kleiner **II**-Pausenknopf (Tippen aufs Spielfeld setzt fort)
 
 Im Menü lassen sich Level und Einstellungen auch direkt antippen (Level zweimal antippen = Start).
 Bei der Namenseingabe öffnet Antippen die Bildschirmtastatur.

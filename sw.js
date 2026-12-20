@@ -1,4 +1,4 @@
-const CACHE = 'nes-tetris-v2';
+const CACHE = 'nes-tetris-v3';
 const ASSETS = [
   './',
   'index.html',

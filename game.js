@@ -154,13 +154,13 @@
   // ================= Hinweise (Toast) =================
   const toastEl = $('toast'), toastQ = [];
   let toastBusy = false;
-  function toast(msg) { toastQ.push(msg); if (!toastBusy) nextToast(); }
+  function toast(msg, bottom) { toastQ.push([msg, !!bottom]); if (!toastBusy) nextToast(); }
   function nextToast() {
     const m = toastQ.shift();
     if (!m) { toastEl.hidden = true; toastBusy = false; return; }
     toastBusy = true;
     toastEl.hidden = true; void toastEl.offsetWidth;
-    toastEl.textContent = m; toastEl.hidden = false;
+    toastEl.textContent = m[0]; toastEl.classList.toggle('bottom', m[1]); toastEl.hidden = false;
     setTimeout(nextToast, 5000);
   }
 
@@ -411,7 +411,7 @@
   }
 
   // Touch-Controller: Treffertest über alle aktiven Finger (Daumen darf gleiten)
-  const ctl = { dpad: $('dpad'), a: $('btnA'), b: $('btnB'), start: $('btnStart'), select: $('btnSelect') };
+  const ctl = { dpad: $('dpad'), a: $('btnA'), b: $('btnB'), start: $('btnStart'), select: $('btnSelect'), pause: $('btnPause') };
   const arms = { up: $('dUp'), down: $('dDown'), left: $('dLeft'), right: $('dRight') };
   function hit(el, x, y, m) {
     const r = el.getBoundingClientRect();
@@ -436,7 +436,7 @@
       if (ra && rb) { next[dist(x, y, ra) < dist(x, y, rb) ? 'a' : 'b'] = true; continue; }
       if (ra) { next.a = true; continue; }
       if (rb) { next.b = true; continue; }
-      if (hit(ctl.start, x, y, 14)) { next.start = true; continue; }
+      if (hit(ctl.start, x, y, 14) || hit(ctl.pause, x, y, 10)) { next.start = true; continue; }
       if (hit(ctl.select, x, y, 14)) { next.select = true; continue; }
       if (hit(canvas, x, y, 0) && (mode === 'title' || (mode === 'play' && phase === 'dead'))) next.start = true;
     }
@@ -451,7 +451,7 @@
   const gest = new Map(), taps = new Map(), gestHeld = {};
   let gq = [], pieceNo = 0;
   const touchPlay = () => ctrlMode === 'touch' && mode === 'play' && phase !== 'dead' && !paused;
-  const onPills = (x, y) => !!(hit(ctl.start, x, y, 14) || hit(ctl.select, x, y, 14));
+  const onPills = (x, y) => !!(hit(ctl.start, x, y, 14) || hit(ctl.select, x, y, 14) || hit(ctl.pause, x, y, 10));
   function cellPx() {
     const r = canvas.getBoundingClientRect();
     return Math.max(16, Math.min(32, (8 * r.width) / canvas.width));
@@ -535,6 +535,7 @@
     ctl.a.classList.toggle('on', on('a'));
     ctl.b.classList.toggle('on', on('b'));
     ctl.start.classList.toggle('on', on('start'));
+    ctl.pause.classList.toggle('on', on('start'));
     ctl.select.classList.toggle('on', on('select'));
   }
 
@@ -578,6 +579,10 @@
     mode = 'play';
     Snd.setFast(false);
     if (musicOn) Snd.startMusic();
+    if (ctrlMode === 'touch' && !store.get('touchHelpDone', false)) {
+      store.set('touchHelpDone', true);
+      toast('Wischen ←→ bewegen · Tippen drehen · Wischen ↑ andersrum · Ziehen ↓ schneller · schnell ↓ fallen lassen · II = Pause', true);
+    }
     spawn();
   }
 
@@ -704,7 +709,7 @@
   // Antippen des Bildschirms (Menü, Namenseingabe, Pause)
   const LV_Y = 38, LV_DY = 18, SET_Y = 172;
   function canvasTap(cx, cy) {
-    if (!hit(canvas, cx, cy, 0)) return;
+    if (!hit(canvas, cx, cy, 0) || onPills(cx, cy)) return;
     const r = canvas.getBoundingClientRect();
     const x = view.x + ((cx - r.left) / r.width) * view.w, y = view.y + ((cy - r.top) / r.height) * view.h;
     if (mode === 'play' && paused) { latch.start = true; return; }
@@ -828,14 +833,22 @@
     const tetrisFlash = phase === 'clear' && clearRows.length === 4 && Math.floor(timer / 4) % 2 === 0;
     if (tetrisFlash) { ctx.fillStyle = WHITE; ctx.fillRect(0, 0, W, H); } else ctx.drawImage(bg, 0, 0);
 
-    const full = view.x <= 2;
+    const full = view.x <= 2, compact = isCompact();
     if (full) { box(12, 16, 72, 24); text('A-TYPE', 25, 24); }
-    box(92, 16, 88, 24); text('LINES-' + pad(Math.min(lines, 999), 3), 101, 24);
-    box(184, 16, 68, 64);
-    text('TOP', 192, 24); text(pad(Math.min(Math.max(top3()[0].score, scores[0].score, 0), 999999), 6), 192, 34);
-    text('SCORE', 192, 52); text(pad(Math.min(score, 999999), 6), 192, 62);
-    box(184, 94, 52, 52); text('NEXT', 194, 100);
-    box(184, 156, 52, 38); text('LEVEL', 191, 163); text(pad(level, 2), 203, 177);
+    if (compact) {
+      // Kompakte Leiste über dem Spielfeld (Touch-Steuerung im Hochformat)
+      box(92, 10, 88, 32);
+      text(pad(Math.min(score, 999999), 6), 97, 16);
+      text('LV' + pad(level, 2), 97, 28);
+      text('L', 144, 28, GRAY); text(pad(Math.min(lines, 999), 3), 152, 28);
+    } else {
+      box(92, 16, 88, 24); text('LINES-' + pad(Math.min(lines, 999), 3), 101, 24);
+      box(184, 16, 68, 64);
+      text('TOP', 192, 24); text(pad(Math.min(Math.max(top3()[0].score, scores[0].score, 0), 999999), 6), 192, 34);
+      text('SCORE', 192, 52); text(pad(Math.min(score, 999999), 6), 192, 62);
+      box(184, 94, 52, 52); text('NEXT', 194, 100);
+      box(184, 156, 52, 38); text('LEVEL', 191, 163); text(pad(level, 2), 203, 177);
+    }
 
     if (full) box(2, 52, 88, 164), text('STATISTICS', 7, 59);
     for (let i = 0; full && i < 7; i++) {
@@ -880,7 +893,10 @@
         }
       }
     }
-    if (showNext && !paused && nextT != null) drawPieceCentered(nextT, PIECES[nextT].spawn, 210, 126, 8, level);
+    if (showNext && !paused && nextT != null) {
+      if (compact) drawPieceCentered(nextT, PIECES[nextT].spawn, 164, 20, 4, level);
+      else drawPieceCentered(nextT, PIECES[nextT].spawn, 210, 126, 8, level);
+    }
   }
 
   // Umriss des Teils an der Landeposition (nur Touch-Steuerung)
@@ -999,12 +1015,13 @@
   // Sichtbarer Ausschnitt des 256x224-Bildes. Hochformat im Spiel: Zoom auf Spielfeld + rechte Spalte.
   let view = { x: 0, y: 12, w: 256, h: 204 }, elW = 256, elH = 204, portrait = true, layoutKey = '';
   function applyView() {
-    const [cx, cy, cw, ch] = portrait && mode === 'play' ? [88, 12, 168, 204] : [0, 12, 256, 204];
+    const [cx, cy, cw, ch] = isCompact() ? [90, 9, 92, 205] : portrait && mode === 'play' ? [88, 12, 168, 204] : [0, 12, 256, 204];
     const s = Math.min(elW / cw, elH / ch);
     const w = Math.max(1, Math.round(elW / s)), h = Math.max(1, Math.round(elH / s));
     if (w !== canvas.width || h !== canvas.height) { canvas.width = w; canvas.height = h; ctx.imageSmoothingEnabled = false; bgPat = null; }
     view = { x: Math.round(cx + (cw - w) / 2), y: Math.round(cy + (ch - h) / 2), w, h };
   }
+  function isCompact() { return portrait && mode === 'play' && ctrlMode === 'touch'; }
   function syncLayout() {
     const key = ctrlMode + (mode === 'play');
     if (key === layoutKey) return;
@@ -1021,12 +1038,14 @@
     const metaH = $('meta').offsetHeight;
     portrait = aw <= ah;
     if (portrait) {
-      const maxH = touchPlay ? ah - metaH - 110 : ah * 0.64;
-      const s = Math.min(aw / 168, maxH / 204);
-      elW = Math.floor(aw); elH = Math.floor(204 * s);
+      if (touchPlay) { elW = Math.floor(aw); elH = Math.floor(ah); }
+      else {
+        const s = Math.min(aw / 168, (ah * 0.64) / 204);
+        elW = Math.floor(aw); elH = Math.floor(204 * s);
+      }
     } else {
-      const side = touchPlay ? Math.min(150, aw * 0.18) : Math.min(190, aw * 0.22);
-      const s = Math.min((aw - 2 * side) / 256, (ah - metaH - 6) / 204);
+      const side = touchPlay ? 40 : Math.min(190, aw * 0.22);
+      const s = Math.min((aw - 2 * side) / 256, (ah - (touchPlay ? 0 : metaH + 6)) / 204);
       elW = Math.floor(256 * s); elH = Math.floor(204 * s);
     }
     canvas.style.width = elW + 'px';

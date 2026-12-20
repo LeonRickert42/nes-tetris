@@ -120,24 +120,27 @@ html, body {
   .pillWrap { gap: 6px; }
 }
 
-/* ---------- Touch-Steuerung (Einstellung) ---------- */
-body.touch.playing #dpad, body.touch.playing #ab { display: none; }
-#touchHelp {
+/* ---------- Touch-Steuerung (Einstellung): Spiel nutzt fast den ganzen Bildschirm ---------- */
+body.touch.playing #dpad, body.touch.playing #ab, body.touch.playing #meta { display: none; }
+body.touch.playing #screenWrap { padding-top: 0; }
+#btnPause {
   display: none;
-  grid-column: 1 / -1;
-  grid-row: 2;
-  align-self: center;
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 6px);
+  right: calc(env(safe-area-inset-right) + 6px);
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .55);
+  border: 1px solid rgba(255, 255, 255, .35);
+  color: rgba(255, 255, 255, .8);
+  font: 800 12px/28px -apple-system, system-ui, sans-serif;
   text-align: center;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #777;
-  pointer-events: none;
+  letter-spacing: 1px;
+  z-index: 5;
 }
-#touchHelp b { color: #aaa; }
-body.touch.playing #touchHelp { display: block; }
-@media (orientation: landscape) {
-  #touchHelp { grid-area: ab; padding: 0 10px; font-size: 12px; }
-}
+body.touch.playing #btnPause { display: block; }
+#btnPause.on { background: rgba(255, 255, 255, .3); }
 
 #toast {
   position: fixed;
@@ -158,6 +161,7 @@ body.touch.playing #touchHelp { display: block; }
   animation: toastIn .25s ease-out;
 }
 #toast[hidden] { display: none; }
+#toast.bottom { top: auto; bottom: calc(env(safe-area-inset-bottom) + 24px); font-size: 13px; opacity: .92; }
 @keyframes toastIn { from { transform: translate(-50%, -30px); opacity: 0; } }
 
 #installHint {
